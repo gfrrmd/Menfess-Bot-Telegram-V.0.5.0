@@ -406,11 +406,12 @@ async def send_media_as_link(context, msg, clean_content: str, media_type: str) 
         return None, False
 
     try:
-        # 1. Simpan media asli ke DB Channel (tanpa "Forwarded from")
+        # 1. Simpan media asli ke DB Channel (tanpa "Forwarded from", tanpa caption "mfs!")
         stored = await context.bot.copy_message(
             chat_id=int(DB_CHANNEL),
             from_chat_id=msg.chat_id,
-            message_id=msg.message_id
+            message_id=msg.message_id,
+            caption=""  # hapus caption asli agar "mfs!" tidak ikut tersimpan
         )
         db_msg_id = stored.message_id
 
@@ -581,7 +582,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     chat_id=user_id,
                     from_chat_id=int(DB_CHANNEL),
                     message_id=db_msg_id,
-                    protect_content=True  # tidak bisa diforward/disimpan
+                    protect_content=True,  # tidak bisa diforward/disimpan
+                    caption=""  # pastikan tidak ada sisa caption apapun
                 )
             except Exception as e:
                 logging.warning(f"Gagal kirim gambar ke user {user_id}: {e}")
