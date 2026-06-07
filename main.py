@@ -425,9 +425,9 @@ async def send_media_as_link(context, msg, clean_content: str, media_type: str) 
 
         # 4. Label link sesuai tipe media
         label_map = {
-            "photo":     "🖼️ Lihat Media",
-            "video":     "🎥 Lihat Media",
-            "animation": "🎞️ Lihat Media",
+            "photo":     "🖼️ Lihat Media 👈",
+            "video":     "🎥 Lihat Media 👈",
+            "animation": "🎞️ Lihat Media 👈",
         }
         link_label = label_map.get(media_type, "🖼️ Lihat Media")
 
