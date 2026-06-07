@@ -423,35 +423,32 @@ async def send_media_as_link(context, msg, clean_content: str, media_type: str) 
         bot_user = BOT_USERNAME.strip("@") if BOT_USERNAME else "YourBot"
         file_link = f"https://t.me/{bot_user}?start=img_{code}"
 
-        # 4. Label tombol sesuai tipe media
+        # 4. Label link sesuai tipe media
         label_map = {
-            "photo":     "🖼️ Lihat Foto",
-            "video":     "🎥 Lihat Video",
-            "animation": "🎞️ Lihat GIF",
+            "photo":     "🖼️ Lihat Media",
+            "video":     "🎥 Lihat Media",
+            "animation": "🎞️ Lihat Media",
         }
-        btn_label = label_map.get(media_type, "🖼️ Lihat Media")
+        link_label = label_map.get(media_type, "🖼️ Lihat Media")
 
-        media_button = InlineKeyboardMarkup([
-            [InlineKeyboardButton(btn_label, url=file_link)]
-        ])
+        # Format caption: link di atas, isi menfess di bawah
+        caption_text = f"[{link_label}]({file_link})\n{clean_content}"
 
-        # 5. Post ke channel: thumbnail statis + caption + tombol
+        # 5. Post ke channel: thumbnail statis + caption berisi link + isi menfess
         preview_id = get_preview_image_id()
         if preview_id:
             sent_msg = await context.bot.send_photo(
                 chat_id=CHANNEL_ID,
                 photo=preview_id,
-                caption=clean_content,
-                parse_mode="Markdown",
-                reply_markup=media_button
+                caption=caption_text,
+                parse_mode="Markdown"
             )
         else:
             sent_msg = await context.bot.send_message(
                 chat_id=CHANNEL_ID,
-                text=clean_content,
+                text=caption_text,
                 parse_mode="Markdown",
-                reply_markup=media_button,
-                disable_web_page_preview=True
+                disable_web_page_preview=False
             )
 
         return sent_msg, True
