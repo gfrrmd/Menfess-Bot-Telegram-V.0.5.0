@@ -392,6 +392,74 @@ async def upload_thumbnail_if_needed(bot) -> str:
         return ""
 
 
+# ===========================
+# MEDIA TO LINK HELPER
+# ===========================
+
+async def send_media_as_link(context, msg, clean_content: str, media_type: str) -> tuple:
+    """
+    Simpan foto/video/gif ke DB Channel, generate link, post thumbnail + tombol ke channel menfess.
+    Return: (sent_msg, success: bool)
+    media_type: 'photo' | 'video' | 'animation'
+    """
+    if not DB_CHANNEL:
+        return None, False
+
+    try:
+        # 1. Simpan media asli ke DB Channel (tanpa "Forwarded from")
+        stored = await context.bot.copy_message(
+            chat_id=int(DB_CHANNEL),
+            from_chat_id=msg.chat_id,
+            message_id=msg.message_id
+        )
+        db_msg_id = stored.message_id
+
+        # 2. Generate kode link unik & simpan ke DB
+        code = generate_code()
+        db_save_file_link(code, db_msg_id)
+
+        # 3. Buat link ke bot
+        bot_user = BOT_USERNAME.strip("@") if BOT_USERNAME else "YourBot"
+        file_link = f"https://t.me/{bot_user}?start=img_{code}"
+
+        # 4. Label tombol sesuai tipe media
+        label_map = {
+            "photo":     "🖼️ Lihat Foto",
+            "video":     "🎥 Lihat Video",
+            "animation": "🎞️ Lihat GIF",
+        }
+        btn_label = label_map.get(media_type, "🖼️ Lihat Media")
+
+        media_button = InlineKeyboardMarkup([
+            [InlineKeyboardButton(btn_label, url=file_link)]
+        ])
+
+        # 5. Post ke channel: thumbnail statis + caption + tombol
+        preview_id = get_preview_image_id()
+        if preview_id:
+            sent_msg = await context.bot.send_photo(
+                chat_id=CHANNEL_ID,
+                photo=preview_id,
+                caption=clean_content,
+                parse_mode="Markdown",
+                reply_markup=media_button
+            )
+        else:
+            sent_msg = await context.bot.send_message(
+                chat_id=CHANNEL_ID,
+                text=clean_content,
+                parse_mode="Markdown",
+                reply_markup=media_button,
+                disable_web_page_preview=True
+            )
+
+        return sent_msg, True
+
+    except Exception as e:
+        logging.error(f"Gagal proses {media_type} ke DB Channel: {e}")
+        return None, False
+
+
 # =====================
 # REFERRAL DB HELPERS
 # =====================
@@ -509,11 +577,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         db_msg_id = db_get_file_link(code)
         if db_msg_id and DB_CHANNEL:
             try:
-                await context.bot.forward_message(
+                await context.bot.copy_message(
                     chat_id=user_id,
                     from_chat_id=int(DB_CHANNEL),
                     message_id=db_msg_id,
-                    protect_content=True
+                    protect_content=True  # tidak bisa diforward/disimpan
                 )
             except Exception as e:
                 logging.warning(f"Gagal kirim gambar ke user {user_id}: {e}")
@@ -567,7 +635,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Ketik `mfs!` diikuti isi pesanmu.\n\n"
             "*Contoh:*\n"
             "`mfs! Hai semuanya 😳`\n\n"
-            "Bot mendukung teks, foto, video, dan voice note. Pastikan dengan caption awalan `mfs`\n"
+            "Bot mendukung teks, foto, video, GIF, dan voice note. Pastikan dengan caption awalan `mfs`\n"
             f"📊 Batas kiriman: *{DAILY_MAX} menfess per hari*",
             parse_mode="Markdown",
             reply_markup=MEMBER_KEYBOARD
@@ -963,9 +1031,11 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # Tentukan tipe media untuk preview
     if msg.photo:
-        media_info = "📷 *Foto* akan diubah menjadi link gambar 🔗"
+        media_info = "📷 *Foto* — akan diubah menjadi link 🔗"
     elif msg.video:
-        media_info = "🎥 *Video* akan diposting dengan spoiler"
+        media_info = "🎥 *Video* — akan diubah menjadi link 🔗"
+    elif msg.animation:
+        media_info = "🎞️ *GIF/Animasi* — akan diubah menjadi link 🔗"
     elif msg.voice:
         media_info = "🎙️ *Voice note*"
     else:
@@ -1004,68 +1074,35 @@ async def _send_menfess(query, context, pending: dict, auto_delete: bool):
         sent_msg = await context.bot.send_message(chat_id=CHANNEL_ID, text=clean_content)
 
     elif msg.photo:
-        # =============================================
-        # FOTO: Simpan ke DB Channel, post preview + link
-        # =============================================
-        if not DB_CHANNEL:
-            # Fallback: kirim langsung jika DB_CHANNEL tidak dikonfigurasi
-            logging.warning("DB_CHANNEL tidak dikonfigurasi. Foto dikirim langsung ke channel.")
+        # FOTO → simpan ke DB Channel, post thumbnail + tombol link
+        sent_msg, ok = await send_media_as_link(context, msg, clean_content, "photo")
+        if not ok:
+            # Fallback jika DB_CHANNEL belum dikonfigurasi
             sent_msg = await context.bot.send_photo(
                 chat_id=CHANNEL_ID, photo=msg.photo[-1].file_id,
                 caption=clean_content, has_spoiler=True
             )
-        else:
-            try:
-                # 1. Simpan foto asli ke DB Channel
-                stored = await context.bot.copy_message(
-                    chat_id=int(DB_CHANNEL),
-                    from_chat_id=msg.chat_id,
-                    message_id=msg.message_id
-                )
-                db_msg_id = stored.message_id
-
-                # 2. Generate kode link unik & simpan ke DB
-                code = generate_code()
-                db_save_file_link(code, db_msg_id)
-
-                # 3. Buat link ke bot
-                bot_user = BOT_USERNAME.strip("@") if BOT_USERNAME else "YourBot"
-                file_link = f"https://t.me/{bot_user}?start=img_{code}"
-
-                # 4. Post ke channel menfess: preview image statis + caption + link
-                caption_with_link = f"{clean_content}\n\n🖼️ [Lihat Gambar]({file_link})"
-
-                preview_id = get_preview_image_id()
-                if preview_id:
-                    # Gunakan gambar preview (thumbnail.jpg dari repo atau env)
-                    sent_msg = await context.bot.send_photo(
-                        chat_id=CHANNEL_ID,
-                        photo=preview_id,
-                        caption=caption_with_link,
-                        parse_mode="Markdown"
-                    )
-                else:
-                    # Fallback: kirim teks + link jika thumbnail belum dikonfigurasi
-                    sent_msg = await context.bot.send_message(
-                        chat_id=CHANNEL_ID,
-                        text=caption_with_link,
-                        parse_mode="Markdown",
-                        disable_web_page_preview=False
-                    )
-
-            except Exception as e:
-                logging.error(f"Gagal proses foto ke DB Channel: {e}")
-                # Fallback: kirim foto langsung
-                sent_msg = await context.bot.send_photo(
-                    chat_id=CHANNEL_ID, photo=msg.photo[-1].file_id,
-                    caption=clean_content, has_spoiler=True
-                )
 
     elif msg.video:
-        sent_msg = await context.bot.send_video(
-            chat_id=CHANNEL_ID, video=msg.video.file_id,
-            caption=clean_content, has_spoiler=True
-        )
+        # VIDEO → simpan ke DB Channel, post thumbnail + tombol link
+        sent_msg, ok = await send_media_as_link(context, msg, clean_content, "video")
+        if not ok:
+            # Fallback jika DB_CHANNEL belum dikonfigurasi
+            sent_msg = await context.bot.send_video(
+                chat_id=CHANNEL_ID, video=msg.video.file_id,
+                caption=clean_content, has_spoiler=True
+            )
+
+    elif msg.animation:
+        # GIF/ANIMASI → simpan ke DB Channel, post thumbnail + tombol link
+        sent_msg, ok = await send_media_as_link(context, msg, clean_content, "animation")
+        if not ok:
+            # Fallback jika DB_CHANNEL belum dikonfigurasi
+            sent_msg = await context.bot.send_animation(
+                chat_id=CHANNEL_ID, animation=msg.animation.file_id,
+                caption=clean_content
+            )
+
     elif msg.voice:
         sent_msg = await context.bot.send_voice(
             chat_id=CHANNEL_ID, voice=msg.voice.file_id, caption=clean_content
